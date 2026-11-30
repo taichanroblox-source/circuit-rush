@@ -8,6 +8,7 @@ def db():
     conn.execute("CREATE TABLE IF NOT EXISTS circuit_records (player text PRIMARY KEY, nick text NOT NULL, seconds double precision NOT NULL, ghost jsonb NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS circuit_players (player text PRIMARY KEY, nick text NOT NULL, nick_key text UNIQUE NOT NULL)")
     conn.execute('CREATE TABLE IF NOT EXISTS circuit_bans (player text PRIMARY KEY)')
+    conn.execute("ALTER TABLE circuit_bans ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT '理由なし'")
     return conn
 @app.get('/')
 def home():
@@ -42,7 +43,8 @@ def submit():
         prev=f[0]
     if g[0][0]>.2 or abs(g[-1][0]-s)>.25: return {'error':'incomplete ghost'},400
     with db() as c:
-        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(p,)).fetchone(): return {'error':'banned'},403
+        ban=c.execute('SELECT reason FROM circuit_bans WHERE player=%s',(p,)).fetchone()
+        if ban: return {'error':'banned','reason':ban[0]},403
         registered=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(p,)).fetchone()
         if not registered or registered[0]!=n: return {'error':'registration required'},403
         c.execute('INSERT INTO circuit_records VALUES (%s,%s,%s,%s::jsonb) ON CONFLICT(player) DO UPDATE SET nick=EXCLUDED.nick,seconds=EXCLUDED.seconds,ghost=EXCLUDED.ghost WHERE EXCLUDED.seconds<circuit_records.seconds OR circuit_records.nick<>EXCLUDED.nick',(p,n.strip(),s,json.dumps(g)))
@@ -52,7 +54,8 @@ def submit():
 def player_get(player):
     if not os.getenv('DATABASE_URL'): return {'error':'database unavailable'},503
     with db() as c:
-        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(player,)).fetchone(): return {'error':'banned'},403
+        ban=c.execute('SELECT reason FROM circuit_bans WHERE player=%s',(player,)).fetchone()
+        if ban: return {'error':'banned','reason':ban[0]},403
         row=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(player,)).fetchone()
     return {'nick':row[0]} if row else ({'error':'not registered'},404)
 
@@ -65,7 +68,8 @@ def player_register():
     n=unicodedata.normalize('NFKC',n).strip()
     if not 4<=len(n)<=20 or any(unicodedata.category(x).startswith('C') for x in n): return {'error':'4〜20文字で入力してね'},400
     with db() as c:
-        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(p,)).fetchone(): return {'error':'banned'},403
+        ban=c.execute('SELECT reason FROM circuit_bans WHERE player=%s',(p,)).fetchone()
+        if ban: return {'error':'banned','reason':ban[0]},403
         row=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(p,)).fetchone()
         if row: return {'nick':row[0]}
         row=c.execute('INSERT INTO circuit_players VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING nick',(p,n,n.casefold())).fetchone()
@@ -91,7 +95,9 @@ def admin():
         if not isinstance(target,str) or target==d.get('id'): return {'error':'invalid target'},400
         if action=='delete': c.execute('DELETE FROM circuit_records WHERE player=%s',(target,))
         elif action=='ban':
-            c.execute('INSERT INTO circuit_bans VALUES (%s) ON CONFLICT DO NOTHING',(target,))
+            reason=d.get('reason')
+            if not isinstance(reason,str) or not 1<=len(reason.strip())<=300: return {'error':'invalid reason'},400
+            c.execute('INSERT INTO circuit_bans (player,reason) VALUES (%s,%s) ON CONFLICT(player) DO UPDATE SET reason=EXCLUDED.reason',(target,reason.strip()))
             c.execute('DELETE FROM circuit_records WHERE player=%s',(target,))
         elif action=='unban': c.execute('DELETE FROM circuit_bans WHERE player=%s',(target,))
         else: return {'error':'invalid action'},400
