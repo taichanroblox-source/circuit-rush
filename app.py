@@ -34,8 +34,9 @@ def submit():
         return {'error':'invalid record'},400
     prev=-1
     for f in g:
-        if not isinstance(f,list) or len(f)!=4 or any(type(x) not in (int,float) or not math.isfinite(x) for x in f) or not prev<f[0]<=s+.1 or abs(f[1])>2000 or abs(f[2])>2000:
+        if not isinstance(f,list) or len(f) not in (4,6) or any(type(x) not in (int,float) or not math.isfinite(x) for x in f) or not prev<f[0]<=s+.1 or abs(f[1])>2000 or abs(f[2])>2000:
             return {'error':'invalid ghost'},400
+        if len(f)==6 and (type(f[4]) is not int or not 0<=f[4]<=511 or not 0<=f[5]<=65.1): return {'error':'invalid inputs'},400
         prev=f[0]
     if g[0][0]>.2 or abs(g[-1][0]-s)>.25: return {'error':'incomplete ghost'},400
     with db() as c:
