@@ -1,4 +1,4 @@
-import os, json, math, re, unicodedata
+import os, json, math, re, unicodedata, hmac
 from flask import Flask, request
 import psycopg
 app = Flask(__name__)
@@ -7,6 +7,7 @@ def db():
     conn = psycopg.connect(os.environ['DATABASE_URL'])
     conn.execute("CREATE TABLE IF NOT EXISTS circuit_records (player text PRIMARY KEY, nick text NOT NULL, seconds double precision NOT NULL, ghost jsonb NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS circuit_players (player text PRIMARY KEY, nick text NOT NULL, nick_key text UNIQUE NOT NULL)")
+    conn.execute('CREATE TABLE IF NOT EXISTS circuit_bans (player text PRIMARY KEY)')
     return conn
 @app.get('/')
 def home():
@@ -41,6 +42,7 @@ def submit():
         prev=f[0]
     if g[0][0]>.2 or abs(g[-1][0]-s)>.25: return {'error':'incomplete ghost'},400
     with db() as c:
+        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(p,)).fetchone(): return {'error':'banned'},403
         registered=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(p,)).fetchone()
         if not registered or registered[0]!=n: return {'error':'registration required'},403
         c.execute('INSERT INTO circuit_records VALUES (%s,%s,%s,%s::jsonb) ON CONFLICT(player) DO UPDATE SET nick=EXCLUDED.nick,seconds=EXCLUDED.seconds,ghost=EXCLUDED.ghost WHERE EXCLUDED.seconds<circuit_records.seconds OR circuit_records.nick<>EXCLUDED.nick',(p,n.strip(),s,json.dumps(g)))
@@ -50,6 +52,7 @@ def submit():
 def player_get(player):
     if not os.getenv('DATABASE_URL'): return {'error':'database unavailable'},503
     with db() as c:
+        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(player,)).fetchone(): return {'error':'banned'},403
         row=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(player,)).fetchone()
     return {'nick':row[0]} if row else ({'error':'not registered'},404)
 
@@ -62,6 +65,7 @@ def player_register():
     n=unicodedata.normalize('NFKC',n).strip()
     if not 4<=len(n)<=20 or any(unicodedata.category(x).startswith('C') for x in n): return {'error':'4〜20文字で入力してね'},400
     with db() as c:
+        if c.execute('SELECT 1 FROM circuit_bans WHERE player=%s',(p,)).fetchone(): return {'error':'banned'},403
         row=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(p,)).fetchone()
         if row: return {'nick':row[0]}
         row=c.execute('INSERT INTO circuit_players VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING nick',(p,n,n.casefold())).fetchone()
@@ -69,3 +73,26 @@ def player_register():
             row=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(p,)).fetchone()
             if not row: return {'error':'そのニックネームは使用されています'},409
         return {'nick':row[0]}
+
+@app.post('/api/admin')
+def admin():
+    secret=os.getenv('ADMIN_KEY')
+    d=request.get_json(silent=True) or {}
+    key=d.get('key')
+    if not secret or not isinstance(key,str) or not hmac.compare_digest(key.encode(),secret.encode()): return {'error':'unauthorized'},403
+    with db() as c:
+        actor=c.execute('SELECT nick FROM circuit_players WHERE player=%s',(d.get('id'),)).fetchone()
+        if not actor or actor[0]!='taitti9': return {'error':'unauthorized'},403
+        action=d.get('action')
+        if action=='list':
+            rows=c.execute('SELECT p.player,p.nick,b.player IS NOT NULL FROM circuit_players p LEFT JOIN circuit_bans b ON p.player=b.player ORDER BY p.nick').fetchall()
+            return {'players':[dict(id=p,nick=n,banned=b) for p,n,b in rows]}
+        target=d.get('target')
+        if not isinstance(target,str) or target==d.get('id'): return {'error':'invalid target'},400
+        if action=='delete': c.execute('DELETE FROM circuit_records WHERE player=%s',(target,))
+        elif action=='ban':
+            c.execute('INSERT INTO circuit_bans VALUES (%s) ON CONFLICT DO NOTHING',(target,))
+            c.execute('DELETE FROM circuit_records WHERE player=%s',(target,))
+        elif action=='unban': c.execute('DELETE FROM circuit_bans WHERE player=%s',(target,))
+        else: return {'error':'invalid action'},400
+    return {'ok':True}
