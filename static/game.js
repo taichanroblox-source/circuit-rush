@@ -88,30 +88,30 @@ const inputPanel=document.createElement('div');inputPanel.id='inputPanel';inputP
 // Receding-horizon beam search over actual digital steering inputs.
 function chooseTas(index,dt){
  const wrap=i=>(i%N+N)%N;
- function nearLocal(x,z,hint){let best=Infinity,k=hint;for(let j=-28;j<=28;j++){const i=wrap(hint+j),p=pts[i],d=(p.x-x)**2+(p.z-z)**2;if(d<best){best=d;k=i}}return [k,Math.sqrt(best)]}
- const step=Math.max(.012,Math.min(.05,dt||.0167)),chunk=5,depth=5;
- let beam=[{x:car.position.x,z:car.position.z,h:heading,s:steering,vx,vz,k:index,p:0,cost:0,first:0,score:0}];
- for(let d=0;d<depth;d++){
-  const next=[];
-  for(const a of beam)for(const key of [-1,0,1]){
-   const b={...a,first:d===0?key:a.first};
-   for(let j=0;j<chunk;j++)for(let sub=0;sub<2;sub++){
-    const h=step/2,fx=Math.sin(b.h),fz=Math.cos(b.h);let f=b.vx*fx+b.vz*fz,l=b.vx*fz-b.vz*fx;
-    const near=nearLocal(b.x,b.z,b.k),off=near[1]>7.6;
-    b.s+=(key*.6/(1+Math.abs(f)/22)-b.s)*Math.min(1,4*h);
-    f+=10*(1-Math.max(0,f)/90)*h;f-=(.0019*f*Math.abs(f)+.35*Math.sign(f)+(off?1.1*f:0))*h;f=Math.max(0,f);
-    l*=Math.exp(-(off?4:9)*h);b.h+=f*Math.tan(b.s)/2.6*h;
-    const nx=Math.sin(b.h),nz=Math.cos(b.h);b.vx=nx*f+nz*l;b.vz=nz*f-nx*l;b.x+=b.vx*h;b.z+=b.vz*h;
-    const after=nearLocal(b.x,b.z,b.k);let delta=after[0]-b.k;if(delta>N/2)delta-=N;if(delta<-N/2)delta+=N;b.p+=delta*length/N;b.k=after[0];
-    b.cost+=h*(Math.max(0,after[1]-4.8)**2*5+Math.max(0,after[1]-6)**2*18);
-   }
-   const look=wrap(b.k+Math.max(8,Math.round(Math.hypot(b.vx,b.vz)*.3*N/length))),p=pts[look],desired=Math.atan2(p.x-b.x,p.z-b.z),err=Math.atan2(Math.sin(desired-b.h),Math.cos(desired-b.h));
-   const dist=nearLocal(b.x,b.z,b.k)[1];b.score=b.p+Math.hypot(b.vx,b.vz)*.18-b.cost-err*err*13-Math.max(0,dist-3.8)**2*2;
-   next.push(b);
-  }
-  next.sort((a,b)=>b.score-a.score);beam=next.slice(0,6);
+ function nearLocal(x,z,hint){let best=Infinity,k=hint;for(let j=-12;j<=12;j++){const i=wrap(hint+j),p=pts[i],d=(p.x-x)**2+(p.z-z)**2;if(d<best){best=d;k=i}}return [k,Math.sqrt(best)]}
+ let states=[{x:car.position.x,z:car.position.z,h:heading,s:steering,vx,vz,k:index,p:0,cost:0,first:0,score:0}];
+ for(let d=0;d<5;d++){
+ const next=[];
+ for(const a of states)for(const key of [-1,0,1]){
+ const b={...a,first:d===0?key:a.first};
+ for(let j=0;j<8;j++){
+ const h=.0075,fx=Math.sin(b.h),fz=Math.cos(b.h);let f=b.vx*fx+b.vz*fz,l=b.vx*fz-b.vz*fx;
+ const near=nearLocal(b.x,b.z,b.k),off=near[1]>7.6;
+ b.s+=(key*.6/(1+Math.abs(f)/22)-b.s)*Math.min(1,4*h);
+ f+=10*(1-Math.max(0,f)/90)*h;f-=(.0019*f*Math.abs(f)+.35*Math.sign(f)+(off?1.1*f:0))*h;f=Math.max(0,f);
+ l*=Math.exp(-(off?4:9)*h);b.h+=f*Math.tan(b.s)/2.6*h;
+ const nx=Math.sin(b.h),nz=Math.cos(b.h);b.vx=nx*f+nz*l;b.vz=nz*f-nx*l;b.x+=b.vx*h;b.z+=b.vz*h;
+ const after=nearLocal(b.x,b.z,b.k);let delta=after[0]-b.k;if(delta>N/2)delta-=N;if(delta<-N/2)delta+=N;b.p+=delta*length/N;b.k=after[0];
+ b.cost+=h*(Math.max(0,after[1]-4.7)**2*7+Math.max(0,after[1]-6)**2*30);
  }
- return beam[0]?.first||0;
+ const look=wrap(b.k+Math.max(8,Math.round(Math.hypot(b.vx,b.vz)*.35*N/length))),p=pts[look],desired=Math.atan2(p.x-b.x,p.z-b.z),err=Math.atan2(Math.sin(desired-b.h),Math.cos(desired-b.h));
+ const dist=nearLocal(b.x,b.z,b.k)[1],t=pts[wrap(b.k+1)].clone().sub(pts[wrap(b.k-1)]).normalize(),fraction=(b.x-pts[b.k].x)*t.x+(b.z-pts[b.k].z)*t.z;
+ b.score=b.p+fraction+Math.hypot(b.vx,b.vz)*.18-b.cost-err*err*18-Math.max(0,dist-3.8)**2*3;
+ next.push(b);
+ }
+ states=next;
+ }
+ states.sort((a,b)=>b.score-a.score);return states[0]?.first||0;
 }
 let old=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-old)/1000);old=now;if(replay){replayFrame(dt)}else if(running){const [k,dist]=nearest(car.position.x,car.position.z);let throttle=tas||down('KeyW','ArrowUp'),brake=!tas&&down('KeyS','ArrowDown','Space');let steer=Number(down('KeyA','ArrowLeft'))-Number(down('KeyD','ArrowRight'));if(tas){throttle=true;brake=false;steer=chooseTas(k,dt);}showInputs(tas,throttle,brake,steer);const handbrake=!tas&&down('Space');brake=!tas&&down('KeyS','ArrowDown');for(let sub=0;sub<2;sub++){const h=dt/2,fx=Math.sin(heading),fz=Math.cos(heading);let fwd=vx*fx+vz*fz,lat=vx*fz-vz*fx;const near=nearest(car.position.x,car.position.z),offroad=near[1]>7.6;const target=steer*.6/(1+Math.abs(fwd)/22);steering+=(target-steering)*Math.min(1,4*h);if(throttle)fwd+=10*(1-Math.max(0,fwd)/90)*h;if(brake){if(fwd>.5)fwd=Math.max(0,fwd-22*h);else fwd-=5*h}if(handbrake)fwd*=Math.exp(-.8*h);const drag=.0019*fwd*Math.abs(fwd)+.35*Math.sign(fwd)+(offroad?1.1*fwd:0);const next=fwd-drag*h;fwd=Math.max(-12,Math.sign(next)!==Math.sign(fwd)&&!throttle&&!brake?0:next);lat*=Math.exp(-(handbrake?1.2:offroad?4:9)*h);heading+=fwd*Math.tan(steering)/2.6*h*(handbrake?1.25:1);const nx=Math.sin(heading),nz=Math.cos(heading);vx=nx*fwd+nz*lat;vz=nz*fwd-nx*lat;car.position.x+=vx*h;car.position.z+=vz*h;if(tas&&fwd<0){vx=0;vz=0;fwd=0}v=fwd;const after=nearest(car.position.x,car.position.z);if(after[1]>20){const p=pts[after[0]],dx=car.position.x-p.x,dz=car.position.z-p.z,l=Math.hypot(dx,dz)||1;car.position.x-=dx/l*(l-20);car.position.z-=dz/l*(l-20);const vn=(vx*dx+vz*dz)/l;if(vn>0){vx-=dx/l*vn*1.3;vz-=dz/l*vn*1.3}vx*=.7;vz*=.7}}car.rotation.y=heading;bodyShell.rotation.z+=(Math.max(-.09,Math.min(.09,-steering*Math.min(v/30,1)*.075))-bodyShell.rotation.z)*(1-Math.exp(-dt*7));if(soundEnabled)engineSound?.update(Math.abs(v),throttle,Math.abs(steering)*v*.07);if(timed){elapsed+=dt;if(!tas&&(elapsed>=sampleAt||keyMask()!==lastMask)){recording.push(capture(elapsed));sampleAt=elapsed+.1;lastMask=keyMask();}}let delta=k-prev;if(delta>N/2)delta-=N;if(delta<-N/2)delta+=N;if(timed&&Math.abs(delta)<20&&dist<7)progress=Math.max(0,progress+delta);if(!timed&&prev>N*.9&&k<N*.1&&delta>0&&delta<20&&dist<6){timed=true;elapsed=0;progress=0;beginLap();}else if(timed&&prev>N*.9&&k<N*.1&&progress>N*.9&&dist<7){last=elapsed;if(!tas)saveLap(last);$('last').textContent=fmt(last)+(tas?' (TAS)':'');if(!tas&&last<best){best=last;localStorage.setItem('cr-best-v5',best);$('best').textContent=fmt(best)}elapsed=0;progress=0;beginLap()}prev=k;$('timer').textContent=timed?fmt(elapsed)+(tas?' TAS':''):'READY';$('km').textContent=Math.round(Math.abs(v)*3.6);updateGhost();map()}
 cameraHeading+=Math.atan2(Math.sin(heading-cameraHeading),Math.cos(heading-cameraHeading))*(1-Math.exp(-dt*4.5));const cameraSpeed=replay?Math.max(0,Number(replay.g[replay.i]?.[5]||0)):v;const distance=9+Math.min(3,cameraSpeed*.05);const target=new T.Vector3(car.position.x-Math.sin(cameraHeading)*distance,car.position.y+4.2,car.position.z-Math.cos(cameraHeading)*distance);camera.position.lerp(target,1-Math.exp(-dt*7));cameraLook.lerp(new T.Vector3(car.position.x+Math.sin(cameraHeading)*4,1,car.position.z+Math.cos(cameraHeading)*4),1-Math.exp(-dt*10));camera.lookAt(cameraLook);const nextFov=65+Math.min(10,cameraSpeed*.16);camera.fov+=(nextFov-camera.fov)*(1-Math.exp(-dt*3));camera.updateProjectionMatrix();sun.position.set(car.position.x+65,90,car.position.z+45);sun.target.position.set(car.position.x,0,car.position.z);sun.target.updateMatrixWorld();renderer.render(scene,camera)}requestAnimationFrame(frame);
