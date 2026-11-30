@@ -1,3 +1,33 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Circuit Rush</title><style>
 *{box-sizing:border-box}body{margin:0;background:#10151e;color:white;font:16px system-ui;overflow:hidden}canvas{display:block}#home{position:absolute;inset:0;background:linear-gradient(120deg,#10151ef5,#172a40dd);display:grid;place-items:center;z-index:3}section{width:min(620px,90vw)}h1{font-size:clamp(40px,8vw,80px);font-style:italic;margin:0}button,input{padding:12px;border:0;border-radius:8px;font:inherit}button{background:#baff48;color:#10151e;font-weight:bold;cursor:pointer}#hud{position:absolute;inset:0;pointer-events:none;display:none}.panel{background:#10151ecc;border:1px solid #ffffff25;border-radius:12px;padding:14px;position:absolute}#lap{top:18px;left:18px;width:220px}#speed{top:18px;right:18px;text-align:right}strong{font: bold 36px monospace}small{color:#b8c1cc}#map{bottom:18px;left:18px}#help{bottom:18px;left:50%;transform:translateX(-50%);font-size:12px;white-space:nowrap}#exit{position:absolute;right:18px;bottom:18px;pointer-events:auto}#rank div{display:flex;justify-content:space-between;align-items:center;padding:8px;border-bottom:1px solid #ffffff20}#rank{max-height:40vh;overflow:auto}
+
+/* Visual polish: layered racing overlay, glass HUD, accessible mobile controls */
+#home{background:linear-gradient(120deg,#10151ed9,#14263cbb);backdrop-filter:blur(2px);padding:24px;overflow-y:auto}
+#home section{background:#111a27e8;border:1px solid #ffffff25;border-radius:22px;padding:clamp(22px,4vw,36px);box-shadow:0 20px 70px #0009;max-height:calc(100vh - 48px);overflow-y:auto}
+#home h1{font-weight:900;letter-spacing:-.05em;line-height:1.02;margin:8px 0 12px}
+#home h2{font-size:18px;letter-spacing:.02em;margin:28px 0 10px}
+#home small{color:#aef26a;letter-spacing:.18em}
+#home input{max-width:210px;background:#ffffff17;border:1px solid #ffffff24;color:#fff;margin-right:8px}
+#home input:focus{outline:2px solid #baff48;outline-offset:2px}
+#home button{transition:transform .15s,filter .15s}
+#home button:hover{filter:brightness(1.1);transform:translateY(-1px)}
+#rank>div{gap:12px;flex-wrap:wrap;background:#ffffff08;border-radius:8px;margin:4px 0;padding:10px}
+#rank button{padding:8px 10px;font-size:12px}
+#rank span{flex:1;min-width:125px}
+.panel{background:#0b1323bb;backdrop-filter:blur(12px);border:1px solid #ffffff30;box-shadow:0 6px 22px #0003}
+#speed strong{font-size:46px}
+#hud button{transition:filter .15s}#hud button:hover{filter:brightness(1.08)}
+#touchControls{display:none}
+.touch-btn{touch-action:none;user-select:none;-webkit-user-select:none;min-width:70px;min-height:66px;border:1px solid #ffffff44!important;border-radius:18px!important;background:#182437cb!important;color:white!important;box-shadow:0 3px 14px #0005;font-size:16px!important}
+.touch-btn.pressed{background:#baff48!important;color:#0b1323!important}
+.touch-gas{background:#baff48dd!important;color:#0b1323!important}
+@media(pointer:coarse){
+ #touchControls{display:flex;position:absolute;bottom:94px;left:16px;right:16px;justify-content:space-between;align-items:end;gap:8px;pointer-events:auto;z-index:2}
+ #touchControls .touch-btn:nth-child(2){margin-right:auto}
+ #inputPanel{display:none!important}
+ #help{display:none}
+ #home section{padding:20px}
+ #home button{margin-top:8px}
+}
+@media(max-width:600px){#lap{width:170px!important}#lap strong{font-size:26px}#speed strong{font-size:34px}#home h1{font-size:42px}}
 </style><div id="home"><section><small>TIME ATTACK / GHOST RACING</small><h1>CIRCUIT RUSH</h1><p>Forest Circuit · 1 LAP</p><input id="nick" maxlength="20" placeholder="ニックネーム"><button id="start">レーススタート</button><h2>世界ランキング</h2><div id="rank">読み込み中</div><p id="status"></p></section></div><div id="hud"><div class="panel" id="lap"><small>現在のラップ</small><br><strong id="timer">0:00.000</strong><hr>前回 <span id="last">--</span><br><span style="color:#ffe065">ベスト <span id="best">--</span></span></div><div class="panel" id="speed"><strong id="km">0</strong><br>km/h</div><canvas class="panel" id="map" width="150" height="120"></canvas><div class="panel" id="help">WASD / 矢印キー：運転　SPACE：ブレーキ　R：リセット</div><button id="exit">ホーム</button></div><script type="module" src="/static/game.js"></script></html>
