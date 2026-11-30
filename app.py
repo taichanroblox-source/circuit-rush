@@ -89,7 +89,7 @@ def admin():
         if not actor or actor[0]!='taitti9': return {'error':'unauthorized'},403
         action=d.get('action')
         if action=='list':
-            rows=c.execute('SELECT p.player,p.nick,b.player IS NOT NULL FROM circuit_players p LEFT JOIN circuit_bans b ON p.player=b.player ORDER BY p.nick').fetchall()
+            rows=c.execute('SELECT p.player,p.nick,b.player IS NOT NULL FROM (SELECT player,nick FROM circuit_players UNION ALL SELECT player,nick FROM circuit_records r WHERE NOT EXISTS (SELECT 1 FROM circuit_players q WHERE q.player=r.player)) p LEFT JOIN circuit_bans b ON p.player=b.player ORDER BY p.nick').fetchall()
             return {'players':[dict(id=p,nick=n,banned=b) for p,n,b in rows]}
         target=d.get('target')
         if not isinstance(target,str) or target==d.get('id'): return {'error':'invalid target'},400
