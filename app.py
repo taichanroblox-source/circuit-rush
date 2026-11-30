@@ -1,5 +1,5 @@
-import os, json, math, re, unicodedata, hmac
-from flask import Flask, request
+import os, json, math, re, unicodedata, hmac, secrets, hashlib
+from flask import Flask, request, make_response
 import psycopg
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
@@ -9,6 +9,7 @@ def db():
     conn.execute("CREATE TABLE IF NOT EXISTS circuit_players (player text PRIMARY KEY, nick text NOT NULL, nick_key text UNIQUE NOT NULL)")
     conn.execute('CREATE TABLE IF NOT EXISTS circuit_bans (player text PRIMARY KEY)')
     conn.execute("ALTER TABLE circuit_bans ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT '理由なし'")
+    conn.execute('ALTER TABLE circuit_players ADD COLUMN IF NOT EXISTS owner_hash text')
     return conn
 @app.get('/')
 def home():
@@ -39,7 +40,7 @@ def submit():
     for f in g:
         if not isinstance(f,list) or len(f) not in (4,6) or any(type(x) not in (int,float) or not math.isfinite(x) for x in f) or not prev<f[0]<=s+.1 or abs(f[1])>2000 or abs(f[2])>2000:
             return {'error':'invalid ghost'},400
-        if len(f)==6 and (type(f[4]) is not int or not 0<=f[4]<=511 or not 0<=f[5]<=65.1): return {'error':'invalid inputs'},400
+        if len(f)==6 and (type(f[4]) is not int or not 0<=f[4]<=511 or not -12.1<=f[5]<=90.1): return {'error':'invalid inputs'},400
         prev=f[0]
     if g[0][0]>.2 or abs(g[-1][0]-s)>.25: return {'error':'incomplete ghost'},400
     with db() as c:
@@ -101,4 +102,37 @@ def admin():
             c.execute('DELETE FROM circuit_records WHERE player=%s',(target,))
         elif action=='unban': c.execute('DELETE FROM circuit_bans WHERE player=%s',(target,))
         else: return {'error':'invalid action'},400
+    return {'ok':True}
+
+def owner_digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+@app.post('/api/owner')
+def owner():
+    d=request.get_json(silent=True) or {}
+    p=d.get('id')
+    if not isinstance(p,str) or not re.fullmatch('[a-zA-Z0-9-]{16,80}',p): return {'error':'invalid'},400
+    token=request.cookies.get('cr_owner')
+    with db() as c:
+        row=c.execute('SELECT owner_hash FROM circuit_players WHERE player=%s FOR UPDATE',(p,)).fetchone()
+        if not row: return {'error':'not registered'},404
+        if row[0]:
+            if not token or not hmac.compare_digest(row[0],owner_digest(token)): return {'error':'ownership not verified'},403
+            return {'ok':True}
+        token=secrets.token_urlsafe(32)
+        c.execute('UPDATE circuit_players SET owner_hash=%s WHERE player=%s',(owner_digest(token),p))
+    response=make_response({'ok':True})
+    response.set_cookie('cr_owner',token,httponly=True,secure=True,samesite='Strict',max_age=31536000)
+    return response
+
+@app.post('/api/rank/delete')
+def delete_own():
+    d=request.get_json(silent=True) or {}
+    p=d.get('id')
+    token=request.cookies.get('cr_owner')
+    if not isinstance(p,str) or not token: return {'error':'unauthorized'},403
+    with db() as c:
+        row=c.execute('SELECT owner_hash FROM circuit_players WHERE player=%s',(p,)).fetchone()
+        if not row or not row[0] or not hmac.compare_digest(row[0],owner_digest(token)): return {'error':'unauthorized'},403
+        c.execute('DELETE FROM circuit_records WHERE player=%s',(p,))
     return {'ok':True}
